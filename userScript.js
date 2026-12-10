@@ -102,33 +102,58 @@ async function fetchJSON(url) {
 
 /* ---------------- informacao do video atual ---------------- */
 function getVideoInfo() {
+  let title = "", author = "";
   try {
-    const el = document.querySelector('.html5-video-player');
-    const st = el && el.getPlayerStateObject ? el.getPlayerStateObject() : null;
-    const vd = st && (st.videoData || st);
-    if (vd && (vd.videoId || vd.video_id)) {
-      return { id: vd.videoId || vd.video_id, title: vd.title || '', author: vd.author || '' };
+    const el = document.querySelector(".html5-video-player");
+    if (el) {
+      if (el.getVideoData) {
+        const vd0 = el.getVideoData();
+        if (vd0 && (vd0.video_id || vd0.videoId)) {
+          return { id: vd0.video_id || vd0.videoId, title: vd0.title || "", author: vd0.author || "" };
+        }
+      }
+      const st = el.getPlayerStateObject ? el.getPlayerStateObject() : null;
+      const vd = st && (st.videoData || st);
+      if (vd && (vd.videoId || vd.video_id)) {
+        return { id: vd.videoId || vd.video_id, title: vd.title || "", author: vd.author || "" };
+      }
+      if (st) { title = st.title || ""; author = st.author || ""; }
     }
+  } catch (e) {}
+  try {
+    const ps = window.PlayerService;
+    const we = ps && ps.loadedPlaybackConfig && ps.loadedPlaybackConfig.watchEndpoint;
+    if (we && we.videoId) return { id: we.videoId, title: title || we.title || "", author: author };
   } catch (e) {}
   try {
     const vals = Object.values(window._yttv || {});
     const m = vals.find(function (a) { return a && a.mappings; });
-    const ps = m && m.get('PlayerService');
-    const we = ps && ps.loadedPlaybackConfig && ps.loadedPlaybackConfig.watchEndpoint;
-    if (we && we.videoId) return { id: we.videoId, title: we.title || '', author: we.author || '' };
+    const ps2 = m && m.get("PlayerService");
+    const we2 = ps2 && ps2.loadedPlaybackConfig && ps2.loadedPlaybackConfig.watchEndpoint;
+    if (we2 && we2.videoId) return { id: we2.videoId, title: title || we2.title || "", author: author };
   } catch (e) {}
-  let title = '';
-  try {
-    const tEl = document.querySelector('.ytLrPlayerTitle') || document.querySelector('[class*="PlayerTitle"]');
-    if (tEl) title = (tEl.textContent || '').trim();
-  } catch (e) {}
-  return { id: '', title: title, author: '' };
+  if (!title) {
+    try {
+      const tEl = document.querySelector(".ytLrPlayerTitle") || document.querySelector("[class*=PlayerTitle]");
+      if (tEl) title = (tEl.textContent || "").trim();
+    } catch (e) {}
+  }
+  return { id: "", title: title, author: author };
 }
 function playerIsActive() {
-  const p = document.querySelector('ytlr-player');
-  return !!(p && p.classList.contains('ytLrPlayerEnabled'));
+  try {
+    const p = document.querySelector("ytlr-player");
+    if (p && p.classList.contains("ytLrPlayerEnabled")) return true;
+  } catch (e) {}
+  try {
+    const el = document.querySelector(".html5-video-player");
+    if (el && el.getPlayerStateObject) {
+      const st = el.getPlayerStateObject();
+      if (st && st.isPlaying) return true;
+    }
+  } catch (e) {}
+  return false;
 }
-
 /* ---------------- DOM ---------------- */
 const CSS = `
 #${ROOT_ID}{position:fixed;inset:0;z-index:2147483000;pointer-events:none;display:none;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#fff}
