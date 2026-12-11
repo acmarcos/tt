@@ -25,6 +25,8 @@ let savedFor = null;
 let savedStyles = null;
 let frameN = 0;
 let lastPaused = null;
+let forceManual = false;
+let lyricsBtn = null;
 const eqVals = new Array(36).fill(0.08);
 
 /* ---------------- armazenamento ---------------- */
@@ -152,6 +154,10 @@ function playerIsActive() {
       if (st && st.isPlaying) return true;
     }
   } catch (e) {}
+  try {
+    const v = document.querySelector("video");
+    if (v && !v.paused && !v.muted && v.duration > 0 && v.currentTime > 1 && document.querySelector("ytlr-player")) return true;
+  } catch (e) {}
   return false;
 }
 /* ---------------- DOM ---------------- */
@@ -184,6 +190,7 @@ const CSS = `
 #${ROOT_ID} .tt-tools{display:flex;gap:10px;align-items:center;color:rgba(255,255,255,.65);font-size:15px}
 #${ROOT_ID} .tt-tools button{pointer-events:auto;min-height:44px;padding:0 16px;border-radius:12px;color:#fff;font-weight:700;font-size:16px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.10)}
 #${ROOT_ID} .tt-hint{font-size:14px;color:rgba(255,255,255,.45)}
+#tt-lyrics-btn{position:fixed;top:12px;right:12px;z-index:2147483002;pointer-events:auto;background:rgba(10,8,26,.85);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
 `;
 function ensureDom() {
   if (root) return root;
@@ -325,8 +332,8 @@ function renderLyrics() {
   els.scroll.scrollTop = 0;
 }
 async function loadLyrics(force) {
-  if (!currentId) return;
-  const cacheKey = 'ttlyr_' + currentId;
+  if (!currentId && !currentInfo.title) return;
+  const cacheKey = "ttlyr_" + (currentId || ("t_" + currentInfo.title));
   if (!force) {
     const cached = storeGet(cacheKey, null);
     if (cached && cached.synced && cached.synced.length) { lyrics = cached.synced; lyricsPlain = false; renderLyrics(); return; }
@@ -415,6 +422,7 @@ function changeOffset(d) {
 /* ---------------- modo ligado/desligado ---------------- */
 function setMode(on, announce) {
   modeOn = !!on;
+  if (!on) forceManual = false;
   ensureDom();
   if (!modeOn) restoreLayout();
   if (root && !modeOn) root.classList.remove('tt-on');
@@ -424,9 +432,70 @@ function setMode(on, announce) {
   }
   if (modeOn) refreshInfo(true);
 }
+function getDomInfo() {
+  let title = "", author = "";
+  try {
+    const tEl = document.querySelector(".ytLrPlayerTitle") || document.querySelector("[class*=PlayerTitle]");
+    if (tEl) title = (tEl.textContent || "").trim();
+  } catch (e) {}
+  try {
+    const aEl = document.querySelector(".ytLrPlayerByline") || document.querySelector("[class*=PlayerByline]") || document.querySelector("[class*=PlayerAuthor]");
+    if (aEl) author = (aEl.textContent || "").trim().split("•")[0].trim();
+  } catch (e) {}
+  return { title: title, author: author };
+}
+function fetchCurrent() {
+  try {
+    const info = getVideoInfo();
+    if (info.id) { refreshInfo(true); return; }
+    const dom = getDomInfo();
+    const title = info.title || dom.title;
+    const author = info.author || dom.author;
+    if (!title) {
+      lyricsMessage("Nao consegui ler o titulo desta musica.<br>Toque em Letras de novo daqui a 2s.");
+      if (root) root.classList.add("tt-on");
+      return;
+    }
+    currentId = "";
+    currentInfo = { id: "", title: title, author: author };
+    lyrics = []; lastLineIdx = -1;
+    if (els.title) els.title.textContent = title;
+    if (els.author) els.author.textContent = author;
+    loadLyrics(true);
+  } catch (e) {}
+}
+function ensureButton() {
+  if (lyricsBtn) return lyricsBtn;
+  ensureDom();
+  lyricsBtn = document.createElement("button");
+  lyricsBtn.id = "tt-lyrics-btn";
+  lyricsBtn.type = "button";
+  lyricsBtn.textContent = "🎤 Letras";
+  lyricsBtn.addEventListener("click", function () { activateLyrics(); });
+  document.body.appendChild(lyricsBtn);
+  return lyricsBtn;
+}
+function activateLyrics() {
+  forceManual = true;
+  storeSet("ttlyr_mode", true);
+  if (!modeOn) setMode(true, true);
+  if (root) root.classList.add("tt-on");
+  fetchCurrent();
+}
 function refreshInfo(force) {
   const info = getVideoInfo();
-  if (!info.id) return;
+  if (!info.id) {
+    if (modeOn && forceManual) {
+      const dom = getDomInfo();
+      if (dom.title && dom.title !== currentInfo.title) {
+        currentId = "";
+        currentInfo = { id: "", title: dom.title, author: dom.author };
+        lyrics = []; lastLineIdx = -1;
+        loadLyrics(true);
+      }
+    }
+    return;
+  }
   const isNew = info.id !== currentId;
   if (isNew || force) {
     currentId = info.id;
@@ -466,7 +535,7 @@ function tick(now) {
   window.requestAnimationFrame(tick);
   try {
   if (!modeOn || !root) return;
-  const active = playerIsActive();
+  const active = forceManual || playerIsActive();
   root.classList.toggle('tt-on', active);
   if (!active) return;
   frameN++;
@@ -489,25 +558,22 @@ document.addEventListener('keydown', function (e) {
   // Botao amarelo do controle Samsung (405, ou 170 em alguns modelos)
   if (e.keyCode === 405 || e.keyCode === 170) {
     e.preventDefault();
-    const desired = !modeOn;
-    storeSet('ttlyr_mode', desired);
-    setMode(desired, true);
+    if (!modeOn || !forceManual) { activateLyrics(); } else { setMode(false, true); }
     return;
   }
   if (e.keyCode === 76) { // tecla "L" (teclado fisico, teste no PC/mouse)
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    const desired2 = !modeOn;
-    storeSet('ttlyr_mode', desired2);
-    setMode(desired2, true);
+    if (!modeOn || !forceManual) { activateLyrics(); } else { setMode(false, true); }
   }
 }, true);
 
 function init() {
-  ensureDom();
+  try { ensureDom(); } catch (e) {}
+  try { ensureButton(); } catch (e) {}
   modeOn = storeGet('ttlyr_mode', true) !== false;
-  setInterval(function () { try { if (modeOn) refreshInfo(false); } catch (e) {} }, 1200);
-  window.requestAnimationFrame(tick);
+  try { setInterval(function () { try { if (modeOn) refreshInfo(false); } catch (e) {} }, 1200); } catch (e) {}
+  try { window.requestAnimationFrame(tick); } catch (e) {}
 }
 if (document.readyState === 'complete') init();
 else window.addEventListener('load', init);
