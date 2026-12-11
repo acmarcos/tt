@@ -27,6 +27,8 @@ let frameN = 0;
 let lastPaused = null;
 let forceManual = false;
 let lyricsBtn = null;
+let lastActivateAt = 0;
+let captureBound = false;
 const eqVals = new Array(36).fill(0.08);
 
 /* ---------------- armazenamento ---------------- */
@@ -203,6 +205,16 @@ const CSS = `
 #${ROOT_ID} .tt-hint{font-size:16px;font-weight:150;color:rgba(255,255,255,.55)}
 #tt-lyrics-btn{position:fixed;top:56px;right:12px;z-index:2147483002;pointer-events:auto;background:rgba(10,8,26,.85);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:10px 16px;font-size:15px;font-weight:380;cursor:pointer;font-family:"MiSans Latin",sans-serif}
 `;
+function ensureStyle() {
+  try {
+    if (document.getElementById("tt-lyrics-style")) return;
+    const st = document.createElement("style");
+    st.id = "tt-lyrics-style";
+    st.textContent = CSS;
+    (document.head || document.documentElement).appendChild(st);
+  } catch (e) {}
+}
+
 function ensureDom() {
   if (root) return root;
   if (!document.getElementById('tt-lyrics-style')) {
@@ -489,11 +501,26 @@ function ensureButton() {
   return lyricsBtn;
 }
 function activateLyrics() {
-  forceManual = true;
-  storeSet("ttlyr_mode", true);
-  if (!modeOn) setMode(true, true);
-  if (root) root.classList.add("tt-on");
-  fetchCurrent();
+  const now = Date.now();
+  if (now - lastActivateAt < 400) return;
+  lastActivateAt = now;
+  try {
+    forceManual = true;
+    storeSet("ttlyr_mode", true);
+    ensureStyle();
+    try { ensureDom(); } catch (e) {}
+    try { ensureButton(); } catch (e) {}
+    if (root && document.body && !document.body.contains(root)) document.body.appendChild(root);
+    if (lyricsBtn && document.body && !document.body.contains(lyricsBtn)) document.body.appendChild(lyricsBtn);
+    if (!modeOn) setMode(true, true);
+    if (root) { root.classList.add("tt-on"); root.style.display = "block"; }
+    if (lyricsBtn) {
+      lyricsBtn.textContent = "🎤 Buscando…";
+      lyricsBtn.style.background = "rgba(255,51,85,.92)";
+      setTimeout(function () { try { if (lyricsBtn) { lyricsBtn.textContent = "🎤 Letras"; lyricsBtn.style.background = "rgba(10,8,26,.88)"; } } catch (e) {} }, 1600);
+    }
+    fetchCurrent();
+  } catch (e) {}
 }
 function refreshInfo(force) {
   const info = getVideoInfo();
@@ -550,6 +577,8 @@ function tick(now) {
   frameN++;
   if (frameN % 30 === 0) {
     try { if (!root) ensureDom(); } catch (e) {}
+    try { ensureStyle(); } catch (e) {}
+    try { if (root && !root.querySelector(".tt-panel")) { root = null; els = {}; ensureDom(); } } catch (e) {}
     try { if (!lyricsBtn) ensureButton(); } catch (e) {}
     try { if (root && document.body && !document.body.contains(root)) document.body.appendChild(root); } catch (e) {}
     try { if (lyricsBtn && document.body && !document.body.contains(lyricsBtn)) document.body.appendChild(lyricsBtn); } catch (e) {}
@@ -557,6 +586,7 @@ function tick(now) {
   if (!modeOn || !root) return;
   const active = forceManual || playerIsActive();
   root.classList.toggle('tt-on', active);
+  try { root.style.display = active ? "block" : ""; } catch (e) {}
   if (!active) return;
   if (frameN % 20 === 0) applyLayout();
   const video = document.querySelector('video');
@@ -587,9 +617,25 @@ document.addEventListener('keydown', function (e) {
   }
 }, true);
 
+function bindCapture() {
+  if (captureBound || !window.addEventListener) return;
+  captureBound = true;
+  const handler = function (e) {
+    try {
+      const t = e.target;
+      if (t && lyricsBtn && (t === lyricsBtn || (t.closest && t.closest("#tt-lyrics-btn")))) activateLyrics();
+    } catch (err) {}
+  };
+  window.addEventListener("pointerdown", handler, true);
+  window.addEventListener("mousedown", handler, true);
+  window.addEventListener("touchend", handler, true);
+  window.addEventListener("click", handler, true);
+}
+
 function init() {
   try { ensureDom(); } catch (e) {}
   try { ensureButton(); } catch (e) {}
+  try { bindCapture(); } catch (e) {}
   modeOn = storeGet('ttlyr_mode', true) !== false;
   try { setInterval(function () { try { if (modeOn) refreshInfo(false); } catch (e) {} }, 1200); } catch (e) {}
   try { window.requestAnimationFrame(tick); } catch (e) {}
