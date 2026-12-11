@@ -190,7 +190,7 @@ const CSS = `
 #${ROOT_ID} .tt-tools{display:flex;gap:10px;align-items:center;color:rgba(255,255,255,.65);font-size:15px}
 #${ROOT_ID} .tt-tools button{pointer-events:auto;min-height:44px;padding:0 16px;border-radius:12px;color:#fff;font-weight:700;font-size:16px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.10)}
 #${ROOT_ID} .tt-hint{font-size:14px;color:rgba(255,255,255,.45)}
-#tt-lyrics-btn{position:fixed;top:12px;right:12px;z-index:2147483002;pointer-events:auto;background:rgba(10,8,26,.85);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
+#tt-lyrics-btn{position:fixed;top:56px;right:12px;z-index:2147483002;pointer-events:auto;background:rgba(10,8,26,.85);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
 `;
 function ensureDom() {
   if (root) return root;
@@ -466,13 +466,15 @@ function fetchCurrent() {
 }
 function ensureButton() {
   if (lyricsBtn) return lyricsBtn;
-  ensureDom();
+  if (!document.body) return null;
   lyricsBtn = document.createElement("button");
   lyricsBtn.id = "tt-lyrics-btn";
   lyricsBtn.type = "button";
   lyricsBtn.textContent = "🎤 Letras";
+  lyricsBtn.style.cssText = "position:fixed;top:56px;right:12px;z-index:2147483002;pointer-events:auto;background:rgba(10,8,26,.88);color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer";
   lyricsBtn.addEventListener("click", function () { activateLyrics(); });
   document.body.appendChild(lyricsBtn);
+  try { ensureDom(); } catch (e) {}
   return lyricsBtn;
 }
 function activateLyrics() {
@@ -534,11 +536,17 @@ function drawEq(now) {
 function tick(now) {
   window.requestAnimationFrame(tick);
   try {
+  frameN++;
+  if (frameN % 30 === 0) {
+    try { if (!root) ensureDom(); } catch (e) {}
+    try { if (!lyricsBtn) ensureButton(); } catch (e) {}
+    try { if (root && document.body && !document.body.contains(root)) document.body.appendChild(root); } catch (e) {}
+    try { if (lyricsBtn && document.body && !document.body.contains(lyricsBtn)) document.body.appendChild(lyricsBtn); } catch (e) {}
+  }
   if (!modeOn || !root) return;
   const active = forceManual || playerIsActive();
   root.classList.toggle('tt-on', active);
   if (!active) return;
-  frameN++;
   if (frameN % 20 === 0) applyLayout();
   const video = document.querySelector('video');
   if (video) {
